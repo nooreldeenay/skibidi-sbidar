@@ -1,0 +1,11 @@
+﻿  OpenGLMeshLoader.cpp
+C:\Users\noore\OneDrive\Documents\GUC\sem7\DMET502\Projects\DMET_PROJECT\MESH_LOADER\TextureBuilder.h(27,57): warning C4244: 'argument': conversion from 'int' to 'GLfloat', possible loss of data
+  (compiling source file 'OpenGLMeshLoader.cpp')
+  
+C:\Users\noore\OneDrive\Documents\GUC\sem7\DMET502\Projects\DMET_PROJECT\MESH_LOADER\TextureBuilder.h(28,57): warning C4244: 'argument': conversion from 'int' to 'GLfloat', possible loss of data
+  (compiling source file 'OpenGLMeshLoader.cpp')
+  
+C:\Users\noore\OneDrive\Documents\GUC\sem7\DMET502\Projects\DMET_PROJECT\MESH_LOADER\OpenGLMeshLoader.cpp(658,35): warning C4838: conversion from 'double' to 'GLfloat' requires a narrowing conversion
+C:\Users\noore\OneDrive\Documents\GUC\sem7\DMET502\Projects\DMET_PROJECT\MESH_LOADER\OpenGLMeshLoader.cpp(659,29): warning C4838: conversion from 'double' to 'GLfloat' requires a narrowing conversion
+GLTexture.obj : warning LNK4075: ignoring '/EDITANDCONTINUE' due to '/INCREMENTAL:NO' specification
+  OpenGLMeshLoader.vcxproj -> C:\Users\noore\OneDrive\Documents\GUC\sem7\DMET502\Projects\DMET_PROJECT\MESH_LOADER\Debug\OpenGLMeshLoader19.exe

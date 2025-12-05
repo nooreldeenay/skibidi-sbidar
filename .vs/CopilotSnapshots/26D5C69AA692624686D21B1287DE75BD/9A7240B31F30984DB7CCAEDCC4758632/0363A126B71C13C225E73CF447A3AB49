@@ -1,0 +1,502 @@
+﻿#include "GLTexture.h"
+#include "Model_3DS.h"
+#include "TextureBuilder.h"
+#include <math.h>
+#include <stdio.h>
+#include <string>
+#include <vector>
+#include <glew.h>
+#include <glut.h>
+
+
+#define PI 3.14159265358979323846
+#define DEG2RAD(x) ((x) * PI / 180.0)
+
+int WIDTH = 1280;
+int HEIGHT = 720;
+
+GLuint tex;
+char title[] = "Skibidi Zbidar - Basics";
+
+// 3D Projection Options
+GLdouble fovy = 45.0;
+GLdouble aspectRatio = (GLdouble)WIDTH / (GLdouble)HEIGHT;
+GLdouble zNear = 0.1;
+GLdouble zFar = 1000;
+
+class Vector {
+public:
+  GLdouble x, y, z;
+  Vector() {}
+  Vector(GLdouble _x, GLdouble _y, GLdouble _z) : x(_x), y(_y), z(_z) {}
+  void operator+=(float value) {
+    x += value;
+    y += value;
+    z += value;
+  }
+};
+
+// Player State
+double playerX = 0;
+double playerY = 0;
+double playerZ = 0;
+double playerRot = 0; // Degrees
+
+// Game State
+int score = 0;
+bool isGameOver = false;
+bool hasWon = false;
+float timeOfDay = 0.0f; // 0 to 360 degrees
+
+// Input State
+bool keyState[256];
+
+// Camera State
+bool isThirdPerson = true;
+Vector Eye(0, 0, 0);
+Vector At(0, 0, 0);
+Vector Up(0, 1, 0);
+
+int cameraZoom = 0;
+
+// Model Variables
+Model_3DS model_player;
+Model_3DS model_tree;
+
+// Textures
+GLTexture tex_ground;
+
+// Structs
+struct Collectible {
+  double x, y, z;
+  bool active;
+  bool isGolden;
+};
+
+struct Enemy {
+  double x, y, z;
+  double startX;
+  double range;
+  double speed;
+  int direction; // 1 or -1
+};
+
+std::vector<Collectible> collectibles;
+std::vector<Enemy> enemies;
+
+//=======================================================================
+// Helper Functions
+//=======================================================================
+void print(int x, int y, std::string string) {
+  glMatrixMode(GL_PROJECTION);
+  glPushMatrix();
+  glLoadIdentity();
+  glOrtho(0, WIDTH, 0, HEIGHT, -1, 10);
+  glMatrixMode(GL_MODELVIEW);
+  glPushMatrix();
+  glLoadIdentity();
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_LIGHTING);
+
+  glRasterPos2i(x, y);
+  void *font = GLUT_BITMAP_HELVETICA_18;
+  for (unsigned int i = 0; i < string.length(); i++) {
+    glutBitmapCharacter(font, string[i]);
+  }
+
+  glEnable(GL_LIGHTING);
+  glEnable(GL_DEPTH_TEST);
+  glMatrixMode(GL_PROJECTION);
+  glPopMatrix();
+  glMatrixMode(GL_MODELVIEW);
+  glPopMatrix();
+}
+
+//=======================================================================
+// Lighting Configuration Function
+//=======================================================================
+void InitLightSource() {
+  glEnable(GL_LIGHTING);
+  glEnable(GL_LIGHT0);
+
+  // Initial setup, will be updated in loop
+  GLfloat ambient[] = {0.1f, 0.1f, 0.1, 1.0f};
+  glLightfv(GL_LIGHT0, GL_AMBIENT, ambient);
+  GLfloat diffuse[] = {0.5f, 0.5f, 0.5f, 1.0f};
+  glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
+  GLfloat specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+  glLightfv(GL_LIGHT0, GL_SPECULAR, specular);
+  GLfloat light_position[] = {0.0f, 10.0f, 0.0f, 1.0f};
+  glLightfv(GL_LIGHT0, GL_POSITION, light_position);
+}
+
+//=======================================================================
+// Material Configuration Function
+//======================================================================
+void InitMaterial() {
+  glEnable(GL_COLOR_MATERIAL);
+  glColorMaterial(GL_FRONT, GL_AMBIENT_AND_DIFFUSE);
+  GLfloat specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+  glMaterialfv(GL_FRONT, GL_SPECULAR, specular);
+  GLfloat shininess[] = {96.0f};
+  glMaterialfv(GL_FRONT, GL_SHININESS, shininess);
+}
+
+//=======================================================================
+// OpenGL Configuration Function
+//=======================================================================
+void myInit(void) {
+  glClearColor(0.0, 0.0, 0.0, 0.0);
+  glMatrixMode(GL_PROJECTION);
+  glLoadIdentity();
+  gluPerspective(fovy, aspectRatio, zNear, zFar);
+  glMatrixMode(GL_MODELVIEW);
+  glLoadIdentity();
+  gluLookAt(Eye.x, Eye.y, Eye.z, At.x, At.y, At.z, Up.x, Up.y, Up.z);
+
+  InitLightSource();
+  InitMaterial();
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_NORMALIZE);
+
+  // Initialize key state
+  for (int i = 0; i < 256; i++)
+    keyState[i] = false;
+
+  // Initialize Collectibles (Food)
+  collectibles.push_back({10, 1, 10, true, false});
+  collectibles.push_back({-10, 1, 10, true, false});
+  collectibles.push_back({10, 1, -10, true, false});
+  collectibles.push_back({-10, 1, -10, true, false});
+  collectibles.push_back(
+      {0, 1, 15, true,
+       false}); // Golden one will be added later or logic handles it
+
+  // Initialize Enemies
+  enemies.push_back({5, 0, 5, 5, 10, 0.1, 1});
+  enemies.push_back({-5, 0, -5, -5, 10, 0.15, 1});
+}
+
+//=======================================================================
+// Render Logic
+//=======================================================================
+void RenderGround() {
+  glDisable(GL_LIGHTING);
+  glColor3f(0.6, 0.6, 0.6);
+  glEnable(GL_TEXTURE_2D);
+  glBindTexture(GL_TEXTURE_2D, tex_ground.texture[0]);
+  glPushMatrix();
+  glBegin(GL_QUADS);
+  glNormal3f(0, 1, 0);
+  glTexCoord2f(0, 0);
+  glVertex3f(-50, 0, -50);
+  glTexCoord2f(10, 0);
+  glVertex3f(50, 0, -50);
+  glTexCoord2f(10, 10);
+  glVertex3f(50, 0, 50);
+  glTexCoord2f(0, 10);
+  glVertex3f(-50, 0, 50);
+  glEnd();
+  glPopMatrix();
+  glEnable(GL_LIGHTING);
+  glColor3f(1, 1, 1);
+}
+
+void updateCamera() {
+  if (isThirdPerson) {
+    float dist = 15.0;
+    float height = 5.0;
+    float angleRad = DEG2RAD(playerRot);
+    Eye.x = playerX - dist * sin(angleRad);
+    Eye.z = playerZ - dist * cos(angleRad);
+    Eye.y = playerY + height;
+    At.x = playerX;
+    At.y = playerY;
+    At.z = playerZ;
+  } else {
+    float height = 2.0;
+    float lookDist = 10.0;
+    Eye.x = playerX;
+    Eye.y = playerY + height;
+    Eye.z = playerZ;
+    float angleRad = DEG2RAD(playerRot);
+    At.x = playerX + lookDist * sin(angleRad);
+    At.z = playerZ + lookDist * cos(angleRad);
+    At.y = playerY + height;
+  }
+  glLoadIdentity();
+  gluLookAt(Eye.x, Eye.y, Eye.z, At.x, At.y, At.z, Up.x, Up.y, Up.z);
+}
+
+void movePlayer() {
+  if (isGameOver || hasWon)
+    return;
+
+  float speed = 0.5;
+  float rotSpeed = 2.0;
+
+  if (keyState['w'] || keyState['W']) {
+    playerX += speed * sin(DEG2RAD(playerRot));
+    playerZ += speed * cos(DEG2RAD(playerRot));
+  }
+  if (keyState['s'] || keyState['S']) {
+    playerX -= speed * sin(DEG2RAD(playerRot));
+    playerZ -= speed * cos(DEG2RAD(playerRot));
+  }
+  if (keyState['a'] || keyState['A']) {
+    playerRot += rotSpeed;
+  }
+  if (keyState['d'] || keyState['D']) {
+    playerRot -= rotSpeed;
+  }
+}
+
+void updateGameLogic() {
+  if (isGameOver || hasWon)
+    return;
+
+  // Day/Night Cycle
+  timeOfDay += 0.1f;
+  if (timeOfDay > 360)
+    timeOfDay -= 360;
+
+  GLfloat lightIntensity[] = {0.7f, 0.7f, 0.7f, 1.0f};
+  // Simple simulation: vary ambient based on 'sun' height
+  float brightness = 0.2f + 0.8f * sin(DEG2RAD(timeOfDay));
+  if (brightness < 0.1f)
+    brightness = 0.1f;
+  lightIntensity[0] = brightness;
+  lightIntensity[1] = brightness * 0.9f; // Slightly yellower/redder
+  lightIntensity[2] = brightness * 0.8f;
+
+  GLfloat lightPosition[] = {0.0f, 100.0f * sin(DEG2RAD(timeOfDay)),
+                             100.0f * cos(DEG2RAD(timeOfDay)), 0.0f};
+
+  glLightfv(GL_LIGHT0, GL_POSITION, lightPosition);
+  glLightfv(GL_LIGHT0, GL_AMBIENT, lightIntensity);
+  glLightfv(GL_LIGHT0, GL_DIFFUSE, lightIntensity);
+
+  // Collectibles Collision
+  bool allCollected = true;
+  for (auto &c : collectibles) {
+    if (c.active) {
+      allCollected = false;
+      float dx = playerX - c.x;
+      float dz = playerZ - c.z;
+      if (sqrt(dx * dx + dz * dz) < 2.0) { // Simple radius check
+        c.active = false;
+        score += 10;
+      }
+    }
+  }
+
+  if (allCollected) {
+    // Spawn Golden Target if not present! (Logic limitation: just treating
+    // "winning" as collecting all for now)
+    hasWon = true;
+  }
+
+  // Dynamic Enemies
+  for (auto &e : enemies) {
+    e.x += e.speed * e.direction;
+    if (abs(e.x - e.startX) > e.range) {
+      e.direction *= -1;
+    }
+
+    float dx = playerX - e.x;
+    float dz = playerZ - e.z;
+    if (sqrt(dx * dx + dz * dz) < 2.5) {
+      isGameOver = true;
+      printf("Game Over! Collision with enemy.\n");
+    }
+  }
+}
+
+void renderHUD() {
+  glColor3f(1, 1, 1);
+  std::string scoreStr = "Score: " + std::to_string(score);
+  print(10, HEIGHT - 30, scoreStr);
+
+  if (isGameOver) {
+    print(WIDTH / 2 - 50, HEIGHT / 2, "GAME OVER");
+  }
+  if (hasWon) {
+    print(WIDTH / 2 - 50, HEIGHT / 2, "YOU WIN!");
+  }
+}
+
+//=======================================================================
+// Display Function
+//=======================================================================
+void myDisplay(void) {
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+  movePlayer();
+  updateGameLogic();
+  updateCamera();
+
+  RenderGround();
+
+  // Draw Tree Model
+  glPushMatrix();
+  glTranslatef(10, 0, 0);
+  glScalef(0.7, 0.7, 0.7);
+  model_tree.Draw();
+  glPopMatrix();
+
+  // Draw Player
+  if (!isGameOver) {
+    glPushMatrix();
+    glTranslatef(playerX, playerY, playerZ);
+    glRotatef(playerRot, 0, 1, 0);
+    glRotatef(90.f, 1, 0, 0);
+    model_player.Draw();
+    glPopMatrix();
+  }
+
+  // Draw Collectibles
+  for (const auto &c : collectibles) {
+    if (c.active) {
+      glPushMatrix();
+      glTranslatef(c.x, c.y, c.z);
+      if (c.isGolden)
+        glColor3f(1, 0.84, 0);
+      else
+        glColor3f(1, 0, 0);
+      glutSolidSphere(0.5, 10, 10); // Simple sphere for food
+      glColor3f(1, 1, 1);
+      glPopMatrix();
+    }
+  }
+
+  // Draw Enemies
+  for (const auto &e : enemies) {
+    glPushMatrix();
+    glTranslatef(e.x, e.y, e.z);
+    glColor3f(0, 1, 0);
+    glutSolidCube(1.5); // Cube for enemy
+    glColor3f(1, 1, 1);
+    glPopMatrix();
+  }
+
+  // Skybox
+  glPushMatrix();
+  GLUquadricObj *qobj;
+  qobj = gluNewQuadric();
+  glTranslated(50, 0, 0);
+  glRotated(90, 1, 0, 1);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  gluQuadricTexture(qobj, true);
+  gluQuadricNormals(qobj, GL_SMOOTH);
+  gluSphere(qobj, 100, 100, 100);
+  gluDeleteQuadric(qobj);
+  glPopMatrix();
+
+  renderHUD();
+
+  glutSwapBuffers();
+}
+
+//=======================================================================
+// Keyboard Function
+//=======================================================================
+void myKeyboard(unsigned char button, int x, int y) {
+  keyState[button] = true;
+
+  if (button == 'c' || button == 'C') {
+    isThirdPerson = !isThirdPerson;
+  }
+  if (button == 27) {
+    exit(0);
+  }
+}
+
+void myKeyboardUp(unsigned char button, int x, int y) {
+  keyState[button] = false;
+}
+
+//=======================================================================
+// Motion Function
+//=======================================================================
+void myMotion(int x, int y) {
+  y = HEIGHT - y;
+  if (cameraZoom - y > 0) {
+  } else {
+  }
+  cameraZoom = y;
+}
+
+//=======================================================================
+// Mouse Function
+//=======================================================================
+void myMouse(int button, int state, int x, int y) {
+  y = HEIGHT - y;
+  if (state == GLUT_DOWN)
+    cameraZoom = y;
+}
+
+//=======================================================================
+// Reshape Function
+//=======================================================================
+void myReshape(int w, int h) {
+  if (h == 0)
+    h = 1;
+  WIDTH = w;
+  HEIGHT = h;
+  glViewport(0, 0, w, h);
+  glMatrixMode(GL_PROJECTION);
+  glLoadIdentity();
+  gluPerspective(fovy, (GLdouble)WIDTH / (GLdouble)HEIGHT, zNear, zFar);
+  glMatrixMode(GL_MODELVIEW);
+  glLoadIdentity();
+  gluLookAt(Eye.x, Eye.y, Eye.z, At.x, At.y, At.z, Up.x, Up.y, Up.z);
+}
+
+//=======================================================================
+// Assets Loading Function
+//=======================================================================
+void LoadAssets() {
+  model_player.Load("Models/house/house.3DS");
+  model_tree.Load("Models/tree/Tree1.3ds");
+  tex_ground.Load("Textures/ground.bmp");
+  loadBMP(&tex, "Textures/blu-sky-3.bmp", true);
+}
+
+//=======================================================================
+// Timer Function
+//=======================================================================
+void myTimer(int value) {
+  glutPostRedisplay();
+  glutTimerFunc(16, myTimer, 0);
+}
+
+//=======================================================================
+// Main Function
+//=======================================================================
+void main(int argc, char **argv) {
+  glutInit(&argc, argv);
+  glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+  glutInitWindowSize(WIDTH, HEIGHT);
+  glutInitWindowPosition(100, 150);
+  glutCreateWindow(title);
+
+  glutDisplayFunc(myDisplay);
+  glutKeyboardFunc(myKeyboard);
+  glutKeyboardUpFunc(myKeyboardUp);
+  glutMotionFunc(myMotion);
+  glutMouseFunc(myMouse);
+  glutReshapeFunc(myReshape);
+
+  glutTimerFunc(0, myTimer, 0);
+
+  myInit();
+  LoadAssets();
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_LIGHTING);
+  glEnable(GL_LIGHT0);
+  glEnable(GL_NORMALIZE);
+  glEnable(GL_COLOR_MATERIAL);
+  glShadeModel(GL_SMOOTH);
+
+  glutMainLoop();
+}
